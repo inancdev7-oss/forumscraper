@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ForumScraper — Multi-Page Forum Link Extractor</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="layout">
+    <header class="header">
+      <div>
+        <h1>ForumScraper</h1>
+        <p class="subtitle">Scan all pages of forum threads and extract shared URLs matching target domains</p>
+      </div>
+      <div class="status-pill" id="statusBadge" data-state="idle">Idle</div>
+    </header>
+
+    <section class="card form-card">
+      <form id="scrapeForm">
+        <div class="grid-two">
+          <div class="field">
+            <label for="urlsInput">Forum / Thread URLs <span class="hint">(one per line)</span></label>
+            <textarea
+              id="urlsInput"
+              rows="5"
+              placeholder="https://forum.example.com/threads/my-topic.12345/&#10;https://community.example.org/t/another-thread/678"
+              required
+            ></textarea>
+          </div>
+
+          <div class="field">
+            <label for="domainsInput">Target Domain Names <span class="hint">(comma or newline separated)</span></label>
+            <textarea
+              id="domainsInput"
+              rows="5"
+              placeholder="github.com&#10;mega.nz&#10;drive.google.com&#10;mediafire.com"
+              required
+            ></textarea>
+          </div>
+        </div>
+
+        <div class="options-grid">
+          <div class="field">
+            <label for="maxPagesInput">Max Pages / Thread</label>
+            <input id="maxPagesInput" type="number" min="1" max="500" value="50">
+          </div>
+          <div class="field">
+            <label for="delayInput">Request Delay (ms)</label>
+            <input id="delayInput" type="number" min="0" max="10000" step="50" value="300">
+          </div>
+          <div class="field">
+            <label for="maxThreadsInput">Max Threads <span class="hint">(index mode)</span></label>
+            <input id="maxThreadsInput" type="number" min="1" max="200" value="30">
+          </div>
+          <div class="field">
+            <label for="cookieInput">Optional Cookie Header</label>
+            <input id="cookieInput" type="password" placeholder="session_id=... (optional)">
+          </div>
+        </div>
+
+        <div class="toggles">
+          <label class="checkbox">
+            <input id="subdomainsChk" type="checkbox" checked>
+            <span>Include subdomains (e.g. <code>gist.github.com</code>)</span>
+          </label>
+          <label class="checkbox">
+            <input id="plaintextChk" type="checkbox" checked>
+            <span>Extract plain-text URLs (e.g. in code blocks)</span>
+          </label>
+          <label class="checkbox">
+            <input id="unwrapChk" type="checkbox" checked>
+            <span>Unwrap outbound redirect links (<code>?url=...</code>)</span>
+          </label>
+          <label class="checkbox">
+            <input id="discoverThreadsChk" type="checkbox">
+            <span>Discover threads from forum index pages</span>
+          </label>
+        </div>
+
+        <div class="form-actions">
+          <button id="startBtn" class="btn btn-primary" type="submit">Start Scraping</button>
+          <button id="cancelBtn" class="btn btn-danger" type="button" disabled>Stop Scan</button>
+        </div>
+      </form>
+    </section>
+
+    <section class="stats-row">
+      <div class="stat-box">
+        <span>Pages Scanned</span>
+        <strong id="pagesScannedVal">0</strong>
+      </div>
+      <div class="stat-box">
+        <span>Unique URLs Found</span>
+        <strong id="urlsFoundVal">0</strong>
+      </div>
+      <div class="stat-box">
+        <span>Warnings / Errors</span>
+        <strong id="errorsCountVal">0</strong>
+      </div>
+    </section>
+
+    <section class="card results-card">
+      <div class="results-toolbar">
+        <div class="toolbar-left">
+          <h2>Scraped URLs</h2>
+          <input id="filterInput" type="search" placeholder="Filter by URL, domain, or label...">
+        </div>
+        <div class="toolbar-actions">
+          <button id="copyBtn" class="btn btn-secondary" type="button" disabled>Copy URLs</button>
+          <button id="exportTxtBtn" class="btn btn-secondary" type="button" disabled>Export TXT</button>
+          <button id="exportCsvBtn" class="btn btn-secondary" type="button" disabled>Export CSV</button>
+          <button id="exportJsonBtn" class="btn btn-secondary" type="button" disabled>Export JSON</button>
+        </div>
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Shared URL</th>
+              <th>Domain</th>
+              <th>Hits</th>
+              <th>Anchor Text</th>
+              <th>Found On</th>
+            </tr>
+          </thead>
+          <tbody id="resultsBody">
+            <tr class="empty-row">
+              <td colspan="5">Enter forum URLs and target domains above, then click <strong>Start Scraping</strong>.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="card log-card">
+      <div class="log-header">
+        <h2>Activity Log</h2>
+        <button id="clearLogBtn" class="btn btn-secondary btn-sm" type="button">Clear</button>
+      </div>
+      <div id="logFeed" class="log-feed" aria-live="polite"></div>
+    </section>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
