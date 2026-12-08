@@ -7,6 +7,7 @@ import {
   unwrapRedirectUrl,
 } from "./html.js";
 import { isThreadPaginationAnchor, normalizePageUrl } from "./pagination.js";
+import { formatFetchError, formatHttpError } from "./errors.js";
 
 const VIDEO_EXT_RE = /\.(mp4|webm|mkv|mov|avi|flv|m4v|m3u8|mpd)(?:$|[?#])/i;
 const IMAGE_EXT_RE = /\.(jpe?g|png|gif|webp|avif|bmp|svg)(?:$|[?#])/i;
@@ -624,10 +625,13 @@ export async function inspectTargetUrl(targetUrl, options) {
     });
   } catch (err) {
     if (err?.name === "AbortError" && signal?.aborted) throw err;
+    const formatted = formatFetchError(targetUrl, err, { timeoutMs });
     return {
       status: "error",
       kind: "error",
-      error: err.message || String(err),
+      code: formatted.code,
+      error: formatted.message,
+      hint: formatted.hint,
       pageTitle: "",
       description: "",
       galleryPagesScanned: 0,
@@ -637,10 +641,13 @@ export async function inspectTargetUrl(targetUrl, options) {
   }
 
   if (!firstRes.ok) {
+    const formatted = formatHttpError(targetUrl, firstRes.status);
     return {
       status: "error",
       kind: "error",
-      error: `HTTP ${firstRes.status}`,
+      code: formatted.code,
+      error: formatted.message,
+      hint: formatted.hint,
       pageTitle: "",
       description: "",
       galleryPagesScanned: 0,
@@ -739,6 +746,8 @@ export async function inspectTargetUrl(targetUrl, options) {
         });
       } catch (err) {
         if (err?.name === "AbortError" && signal?.aborted) throw err;
+        const formatted = formatFetchError(currentGalleryUrl, err, { timeoutMs });
+        emit({ type: "error", url: currentGalleryUrl, message: formatted.message, hint: formatted.hint, code: formatted.code });
         continue;
       }
     }
@@ -816,10 +825,18 @@ export async function inspectTargetUrl(targetUrl, options) {
       });
     } catch (err) {
       if (err?.name === "AbortError" && signal?.aborted) throw err;
+      const formatted = formatFetchError(candidate.url, err, { timeoutMs });
+      emit({ type: "error", url: candidate.url, message: formatted.message, hint: formatted.hint, code: formatted.code });
       continue;
     }
 
-    if (!itemRes?.ok) continue;
+    if (!itemRes?.ok) {
+      if (itemRes) {
+        const formatted = formatHttpError(candidate.url, itemRes.status);
+        emit({ type: "error", url: candidate.url, message: formatted.message, hint: formatted.hint, code: formatted.code });
+      }
+      continue;
+    }
 
     const finalItemUrl = itemRes.finalUrl || candidate.url;
     if (!itemRes.html) {

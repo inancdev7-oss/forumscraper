@@ -9,6 +9,7 @@ import {
 import { matchUrlDomain, parseDomainList } from "../src/domains.js";
 import { discoverThreadUrls, isThreadPaginationAnchor } from "../src/pagination.js";
 import { detectGalleryItems, extractSingleMediaContext, inspectTargetUrl } from "../src/inspector.js";
+import { formatFetchError, formatHttpError } from "../src/errors.js";
 import { scrapeForums } from "../src/scraper.js";
 import { formatResults } from "../src/export.js";
 
@@ -369,4 +370,30 @@ test("scrapeForums supports --no-deep (deepInspect: false) and discoverThreads",
   assert.equal(summary.pagesScanned, 2);
   assert.equal(summary.uniqueUrlsFound, 1);
   assert.equal(summary.results[0].inspection, undefined);
+});
+
+test("formatFetchError and formatHttpError surface cause codes and resolution hints", () => {
+  const dnsErr = new TypeError("fetch failed");
+  dnsErr.cause = Object.assign(new Error("getaddrinfo ENOTFOUND bad.example"), {
+    code: "ENOTFOUND",
+    hostname: "bad.example",
+  });
+  const formattedDns = formatFetchError("https://bad.example/thread", dnsErr);
+  assert.match(formattedDns.message, /ENOTFOUND/);
+  assert.match(formattedDns.hint, /DNS lookup failed/i);
+
+  const tlsErr = new TypeError("fetch failed");
+  tlsErr.cause = Object.assign(new Error("self-signed certificate"), {
+    code: "DEPTH_ZERO_SELF_SIGNED_CERT",
+  });
+  const formattedTls = formatFetchError("https://selfsigned.example/", tlsErr);
+  assert.match(formattedTls.message, /DEPTH_ZERO_SELF_SIGNED_CERT/);
+  assert.match(formattedTls.hint, /TLS\/SSL/i);
+
+  const http403 = formatHttpError("https://protected.example/", 403);
+  assert.match(http403.message, /HTTP 403/);
+  assert.match(http403.hint, /Cookie/i);
+
+  const http429 = formatHttpError("https://ratelimited.example/", 429);
+  assert.match(http429.hint, /Request Delay/i);
 });

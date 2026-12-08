@@ -67,6 +67,10 @@ function readJsonBody(req, limitBytes = 1024 * 1024) {
 }
 
 function broadcastEvent(job, event) {
+  if (event.type === "error" || event.type === "fatal") {
+    const hintText = event.hint ? ` | Hint: ${event.hint}` : "";
+    console.error(`[job ${job.id.slice(0, 8)}] [${event.type.toUpperCase()}] ${event.message}${hintText}`);
+  }
   job.events.push(event);
   if (job.events.length > 1000) {
     job.events.shift();
@@ -154,7 +158,9 @@ export function createServer() {
         .catch((err) => {
           job.status = "failed";
           job.error = err.message || String(err);
-          broadcastEvent(job, { type: "fatal", message: job.error });
+          const hint =
+            "Verify that at least one valid http(s) forum URL and target domain are provided, then check the server console for details.";
+          broadcastEvent(job, { type: "fatal", message: job.error, hint });
           for (const client of job.clients) {
             client.end();
           }

@@ -122,6 +122,9 @@ async function main() {
           console.error(`[scan] ${ev.message}`);
         } else if (ev.type === "error") {
           console.error(`[warn] ${ev.message}`);
+          if (ev.hint) {
+            console.error(`       Hint: ${ev.hint}`);
+          }
         }
       },
     });

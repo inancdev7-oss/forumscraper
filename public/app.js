@@ -322,6 +322,18 @@
     }
   }
 
+  function logDetailedError(message, hint = "", rawError = null) {
+    appendLog(message, "error");
+    if (hint) {
+      appendLog(`Resolution hint: ${hint}`, "error");
+    }
+    if (rawError) {
+      console.error("[ForumScraper]", message, hint ? `| Hint: ${hint}` : "", rawError);
+    } else {
+      console.error("[ForumScraper]", message, hint ? `| Hint: ${hint}` : "");
+    }
+  }
+
   scrapeForm.addEventListener("submit", async (e) => {
     e.preventDefault();
     if (activeStream) {
@@ -337,6 +349,15 @@
     errorsCountVal.textContent = "0";
     renderTable();
     setExportButtonsEnabled(false);
+
+    if (window.location.protocol === "file:") {
+      logDetailedError(
+        "Cannot call /api/scrape because this page was opened directly as a local file (file://).",
+        'Run "npm start" inside the forumscraper folder and open http://127.0.0.1:3737 in your browser.'
+      );
+      finishUi("error", "Wrong URL");
+      return;
+    }
 
     startBtn.disabled = true;
     cancelBtn.disabled = false;
@@ -399,9 +420,9 @@
         } else if (msg.type === "error") {
           errorCount += 1;
           errorsCountVal.textContent = String(errorCount);
-          appendLog(msg.message, "error");
+          logDetailedError(msg.message, msg.hint || "");
         } else if (msg.type === "fatal") {
-          appendLog(`Fatal error: ${msg.message}`, "error");
+          logDetailedError(`Fatal error: ${msg.message}`, msg.hint || "");
           finishUi("error", "Error");
         } else if (msg.type === "done") {
           const s = msg.summary;
@@ -422,12 +443,23 @@
 
       stream.onerror = () => {
         if (statusBadge.dataset.state === "running") {
-          appendLog("Lost connection to scan stream.", "error");
+          logDetailedError(
+            `Lost SSE stream connection to ${window.location.origin}/api/jobs/${activeJobId}/stream.`,
+            'Check whether "npm start" is still running in your terminal and inspect terminal logs for errors.'
+          );
           finishUi("error", "Disconnected");
         }
       };
     } catch (err) {
-      appendLog(err.message, "error");
+      const isNetworkFailure =
+        err?.name === "TypeError" && /failed to fetch|networkerror|load failed/i.test(err.message || "");
+      const detail = isNetworkFailure
+        ? `Could not reach backend server at ${window.location.origin}/api/scrape (${err.message}).`
+        : err.message || String(err);
+      const hint = isNetworkFailure
+        ? '1) Ensure "npm start" is running in forumscraper/. 2) If you pulled or edited code, restart "npm start". 3) Open http://127.0.0.1:3737 (not file://) and check your terminal for port/startup errors.'
+        : "Check your input URLs/domains and inspect the terminal console for full details.";
+      logDetailedError(detail, hint, err);
       finishUi("error", "Failed");
     }
   });

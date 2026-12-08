@@ -2,6 +2,7 @@ import { extractAnchors, extractPlainTextUrls, unwrapRedirectUrl } from "./html.
 import { matchUrlDomain, parseDomainList } from "./domains.js";
 import { discoverThreadUrls, isThreadPaginationAnchor, normalizePageUrl } from "./pagination.js";
 import { inspectTargetUrl } from "./inspector.js";
+import { formatFetchError, formatHttpError } from "./errors.js";
 
 const DEFAULT_USER_AGENT =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
@@ -201,17 +202,17 @@ export async function scrapeForums(options) {
         });
       } catch (err) {
         if (err?.name === "AbortError" && signal?.aborted) throw err;
-        const message = `Failed to fetch ${currentUrl}: ${err.message || err}`;
-        errors.push({ url: currentUrl, error: message });
-        emit({ type: "error", url: currentUrl, message });
+        const formatted = formatFetchError(currentUrl, err, { timeoutMs });
+        errors.push({ url: currentUrl, error: formatted.message, hint: formatted.hint, code: formatted.code });
+        emit({ type: "error", url: currentUrl, message: formatted.message, hint: formatted.hint, code: formatted.code });
         continue;
       }
 
       pagesScanned += 1;
       if (!pageRes.ok) {
-        const message = `HTTP ${pageRes.status} on ${currentUrl}`;
-        errors.push({ url: currentUrl, error: message });
-        emit({ type: "error", url: currentUrl, message });
+        const formatted = formatHttpError(currentUrl, pageRes.status);
+        errors.push({ url: currentUrl, error: formatted.message, hint: formatted.hint, code: formatted.code });
+        emit({ type: "error", url: currentUrl, message: formatted.message, hint: formatted.hint, code: formatted.code });
         continue;
       }
 
@@ -295,14 +296,20 @@ export async function scrapeForums(options) {
         });
       } catch (err) {
         if (err?.name === "AbortError" && signal?.aborted) throw err;
-        const message = `Failed to fetch index ${currentIndexUrl}: ${err.message || err}`;
-        errors.push({ url: currentIndexUrl, error: message });
-        emit({ type: "error", url: currentIndexUrl, message });
+        const formatted = formatFetchError(currentIndexUrl, err, { timeoutMs });
+        errors.push({ url: currentIndexUrl, error: formatted.message, hint: formatted.hint, code: formatted.code });
+        emit({ type: "error", url: currentIndexUrl, message: formatted.message, hint: formatted.hint, code: formatted.code });
         continue;
       }
 
       pagesScanned += 1;
-      if (!res.ok || !res.html) continue;
+      if (!res.ok) {
+        const formatted = formatHttpError(currentIndexUrl, res.status);
+        errors.push({ url: currentIndexUrl, error: formatted.message, hint: formatted.hint, code: formatted.code });
+        emit({ type: "error", url: currentIndexUrl, message: formatted.message, hint: formatted.hint, code: formatted.code });
+        continue;
+      }
+      if (!res.html) continue;
 
       const baseUrl = res.finalUrl || currentIndexUrl;
       const anchors = extractAnchors(res.html, baseUrl);
@@ -387,8 +394,19 @@ export async function scrapeForums(options) {
 
         entry.inspection = inspection;
         if (inspection.status === "error" && inspection.error) {
-          errors.push({ url: entry.url, error: `Inspection failed: ${inspection.error}` });
-          emit({ type: "error", url: entry.url, message: `Inspection failed on ${entry.url}: ${inspection.error}` });
+          errors.push({
+            url: entry.url,
+            error: `Inspection failed: ${inspection.error}`,
+            hint: inspection.hint || "",
+            code: inspection.code || "",
+          });
+          emit({
+            type: "error",
+            url: entry.url,
+            message: `Inspection failed on ${entry.url}: ${inspection.error}`,
+            hint: inspection.hint || "",
+            code: inspection.code || "",
+          });
         }
         emit({ type: "inspect", item: { ...entry } });
       }
