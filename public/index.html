@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>ForumScraper — Multi-Page Forum Link Extractor</title>
+  <title>ForumScraper — Multi-Page Forum &amp; Media Context Extractor</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -11,7 +11,7 @@
     <header class="header">
       <div>
         <h1>ForumScraper</h1>
-        <p class="subtitle">Scan all pages of forum threads and extract shared URLs matching target domains</p>
+        <p class="subtitle">Scan forum threads, follow shared domain links, and extract single media or paginated gallery context</p>
       </div>
       <div class="status-pill" id="statusBadge" data-state="idle">Idle</div>
     </header>
@@ -34,7 +34,7 @@
             <textarea
               id="domainsInput"
               rows="5"
-              placeholder="github.com&#10;mega.nz&#10;drive.google.com&#10;mediafire.com"
+              placeholder="streamhost.example&#10;galleryhost.example&#10;mega.nz"
               required
             ></textarea>
           </div>
@@ -42,12 +42,20 @@
 
         <div class="options-grid">
           <div class="field">
-            <label for="maxPagesInput">Max Pages / Thread</label>
+            <label for="maxPagesInput">Max Forum Pages</label>
             <input id="maxPagesInput" type="number" min="1" max="500" value="50">
           </div>
           <div class="field">
             <label for="delayInput">Request Delay (ms)</label>
             <input id="delayInput" type="number" min="0" max="10000" step="50" value="300">
+          </div>
+          <div class="field">
+            <label for="maxGalleryPagesInput">Max Gallery Pages</label>
+            <input id="maxGalleryPagesInput" type="number" min="1" max="200" value="20">
+          </div>
+          <div class="field">
+            <label for="maxGalleryItemsInput">Max Gallery Items</label>
+            <input id="maxGalleryItemsInput" type="number" min="1" max="1000" value="100">
           </div>
           <div class="field">
             <label for="maxThreadsInput">Max Threads <span class="hint">(index mode)</span></label>
@@ -61,8 +69,12 @@
 
         <div class="toggles">
           <label class="checkbox">
+            <input id="deepInspectChk" type="checkbox" checked>
+            <span>Deep inspect shared URLs (single media &amp; paginated galleries)</span>
+          </label>
+          <label class="checkbox">
             <input id="subdomainsChk" type="checkbox" checked>
-            <span>Include subdomains (e.g. <code>gist.github.com</code>)</span>
+            <span>Include subdomains (e.g. <code>cdn.host.com</code>)</span>
           </label>
           <label class="checkbox">
             <input id="plaintextChk" type="checkbox" checked>
@@ -87,12 +99,16 @@
 
     <section class="stats-row">
       <div class="stat-box">
-        <span>Pages Scanned</span>
+        <span>Forum Pages</span>
         <strong id="pagesScannedVal">0</strong>
       </div>
       <div class="stat-box">
-        <span>Unique URLs Found</span>
+        <span>Shared URLs</span>
         <strong id="urlsFoundVal">0</strong>
+      </div>
+      <div class="stat-box">
+        <span>Extracted Files</span>
+        <strong id="itemsExtractedVal">0</strong>
       </div>
       <div class="stat-box">
         <span>Warnings / Errors</span>
@@ -103,11 +119,11 @@
     <section class="card results-card">
       <div class="results-toolbar">
         <div class="toolbar-left">
-          <h2>Scraped URLs</h2>
-          <input id="filterInput" type="search" placeholder="Filter by URL, domain, or label...">
+          <h2>Scraped Results &amp; File Context</h2>
+          <input id="filterInput" type="search" placeholder="Filter by URL, title, tag, media type...">
         </div>
         <div class="toolbar-actions">
-          <button id="copyBtn" class="btn btn-secondary" type="button" disabled>Copy URLs</button>
+          <button id="copyBtn" class="btn btn-secondary" type="button" disabled>Copy Media URLs</button>
           <button id="exportTxtBtn" class="btn btn-secondary" type="button" disabled>Export TXT</button>
           <button id="exportCsvBtn" class="btn btn-secondary" type="button" disabled>Export CSV</button>
           <button id="exportJsonBtn" class="btn btn-secondary" type="button" disabled>Export JSON</button>
@@ -118,16 +134,14 @@
         <table>
           <thead>
             <tr>
-              <th>Shared URL</th>
-              <th>Domain</th>
-              <th>Hits</th>
-              <th>Anchor Text</th>
-              <th>Found On</th>
+              <th>Shared Forum URL</th>
+              <th>Kind &amp; Page Title</th>
+              <th>Extracted File / Media Context</th>
             </tr>
           </thead>
           <tbody id="resultsBody">
             <tr class="empty-row">
-              <td colspan="5">Enter forum URLs and target domains above, then click <strong>Start Scraping</strong>.</td>
+              <td colspan="3">Enter forum URLs and target domains above, then click <strong>Start Scraping</strong>.</td>
             </tr>
           </tbody>
         </table>

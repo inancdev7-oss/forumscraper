@@ -14,11 +14,14 @@ Options:
   --urls <list>         Comma-separated forum or thread URLs
   --urls-file <path>    File containing one forum/thread URL per line
   --domains <list>      Comma-separated target domain names (e.g. github.com,mega.nz)
-  --max-pages <n>       Max pages to scan per thread/seed (default: 50)
-  --max-threads <n>     Max threads when --discover-threads is enabled (default: 30)
-  --delay <ms>          Delay between HTTP requests in ms (default: 300)
-  --discover-threads    Treat input URLs as forum index pages and crawl discovered threads
-  --exact-domain        Match exact domain only (disable subdomain matching)
+  --max-pages <n>         Max pages to scan per thread/seed (default: 50)
+  --max-threads <n>       Max threads when --discover-threads is enabled (default: 30)
+  --max-gallery-pages <n> Max pages to scan per paginated gallery (default: 20)
+  --max-gallery-items <n> Max individual file pages to inspect per gallery (default: 100)
+  --delay <ms>            Delay between HTTP requests in ms (default: 300)
+  --discover-threads      Treat input URLs as forum index pages and crawl discovered threads
+  --no-deep               Only extract matching forum URLs without inspecting target pages
+  --exact-domain          Match exact domain only (disable subdomain matching)
   --no-plaintext        Only inspect <a href> links, ignore plain-text URLs
   --no-unwrap           Do not unwrap redirect query parameters (?url=...)
   --cookie <string>     Optional Cookie header for authenticated sessions
@@ -34,8 +37,11 @@ function parseArgs(argv) {
     domains: [],
     maxPagesPerSeed: 50,
     maxThreads: 30,
+    maxGalleryPages: 20,
+    maxGalleryItems: 100,
     delayMs: 300,
     discoverThreads: false,
+    deepInspect: true,
     includeSubdomains: true,
     includePlainTextUrls: true,
     unwrapRedirects: true,
@@ -67,11 +73,19 @@ function parseArgs(argv) {
     } else if (token === "--max-threads" && next) {
       args.maxThreads = Number(next);
       i += 1;
+    } else if (token === "--max-gallery-pages" && next) {
+      args.maxGalleryPages = Number(next);
+      i += 1;
+    } else if (token === "--max-gallery-items" && next) {
+      args.maxGalleryItems = Number(next);
+      i += 1;
     } else if (token === "--delay" && next) {
       args.delayMs = Number(next);
       i += 1;
     } else if (token === "--discover-threads") {
       args.discoverThreads = true;
+    } else if (token === "--no-deep") {
+      args.deepInspect = false;
     } else if (token === "--exact-domain") {
       args.includeSubdomains = false;
     } else if (token === "--no-plaintext") {

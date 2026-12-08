@@ -8,6 +8,7 @@ import {
 } from "../src/html.js";
 import { matchUrlDomain, parseDomainList } from "../src/domains.js";
 import { discoverThreadUrls, isThreadPaginationAnchor } from "../src/pagination.js";
+import { detectGalleryItems, extractSingleMediaContext, inspectTargetUrl } from "../src/inspector.js";
 import { scrapeForums } from "../src/scraper.js";
 import { formatResults } from "../src/export.js";
 
@@ -103,82 +104,269 @@ test("discoverThreadUrls extracts thread links from index and filters out noise"
   ]);
 });
 
-test("scrapeForums crawls all thread pages, deduplicates matches, and supports index discovery", async () => {
+test("extractSingleMediaContext extracts streaming video metadata and ignores related sidebar for gallery classification", () => {
+  const videoHtml = `
+    <html>
+      <head>
+        <title>Watch Neon Sunset 4K - StreamHost</title>
+        <meta property="og:title" content="Neon Sunset 4K">
+        <meta property="og:description" content="Captured over the coast">
+        <meta property="og:video:width" content="3840">
+        <meta property="og:video:height" content="2160">
+        <meta property="video:duration" content="03:45">
+        <meta name="keywords" content="4k, sunset, nature">
+        <script type="application/ld+json">
+          {
+            "@type": "VideoObject",
+            "name": "Neon Sunset 4K",
+            "uploadDate": "2026-10-01",
+            "author": { "name": "inanc" },
+            "contentUrl": "https://cdn.streamhost.example/neon.mp4"
+          }
+        </script>
+      </head>
+      <body>
+        <video poster="/posters/neon.jpg">
+          <source src="https://cdn.streamhost.example/master.m3u8" type="application/x-mpegURL">
+        </video>
+        <aside class="related">
+          <a href="/watch/rel1"><img src="/thumbs/rel1.jpg" alt="Related 1"></a>
+          <a href="/watch/rel2"><img src="/thumbs/rel2.jpg" alt="Related 2"></a>
+          <a href="/watch/rel3"><img src="/thumbs/rel3.jpg" alt="Related 3"></a>
+        </aside>
+      </body>
+    </html>
+  `;
+
+  const galleryCheck = detectGalleryItems(videoHtml, "https://streamhost.example/watch/neon");
+  assert.equal(galleryCheck.isGallery, false);
+
+  const ctx = extractSingleMediaContext(videoHtml, "https://streamhost.example/watch/neon");
+  assert.equal(ctx.pageTitle, "Neon Sunset 4K");
+  assert.equal(ctx.mediaType, "video");
+  assert.equal(ctx.description, "Captured over the coast");
+  assert.equal(ctx.dimensions, "3840x2160");
+  assert.equal(ctx.duration, "03:45");
+  assert.equal(ctx.author, "inanc");
+  assert.equal(ctx.publishedAt, "2026-10-01");
+  assert.equal(ctx.posterUrl, "https://streamhost.example/posters/neon.jpg");
+  assert.ok(ctx.mediaUrls.includes("https://cdn.streamhost.example/master.m3u8"));
+  assert.ok(ctx.mediaUrls.includes("https://cdn.streamhost.example/neon.mp4"));
+  assert.deepEqual(ctx.tags, ["4k", "sunset", "nature"]);
+});
+
+test("scrapeForums deep-inspects single streaming pages, direct files, and paginated galleries", async () => {
   const mockPages = new Map([
     [
-      "https://forum.example.com/forums/tools/",
-      `
-        <a href="/threads/topic-a.1/">Topic A</a>
-        <a href="/forums/tools/page-2" rel="next">Next</a>
-      `,
+      "https://forum.example.com/threads/media-pack.1/",
+      {
+        ok: true,
+        status: 200,
+        contentType: "text/html",
+        html: `
+          <a href="https://streamhost.example/watch/clip1">Clip 1</a>
+          <a href="https://galleryhost.example/album/summer">Summer Album</a>
+          <a href="/threads/media-pack.1/page-2" rel="next">Next</a>
+        `,
+      },
     ],
     [
-      "https://forum.example.com/forums/tools/page-2",
-      `
-        <a href="/threads/topic-b.2/">Topic B</a>
-      `,
+      "https://forum.example.com/threads/media-pack.1/page-2",
+      {
+        ok: true,
+        status: 200,
+        contentType: "text/html",
+        html: `<p>Direct video: https://cdn.streamhost.example/raw-bonus.mp4</p>`,
+      },
     ],
     [
-      "https://forum.example.com/threads/topic-a.1/",
-      `
-        <a href="https://github.com/example/alpha">Alpha Repo</a>
-        <a href="https://unrelated.org/ignore">Ignore</a>
-        <a href="/threads/topic-a.1/page-2" rel="next">Next</a>
-      `,
+      "https://streamhost.example/watch/clip1",
+      {
+        ok: true,
+        status: 200,
+        contentType: "text/html",
+        html: `
+          <html>
+            <head><title>Clip 1 Title</title><meta name="description" content="Single stream clip"></head>
+            <body><video src="https://cdn.streamhost.example/clip1.mp4" poster="/p1.jpg"></video></body>
+          </html>
+        `,
+      },
     ],
     [
-      "https://forum.example.com/threads/topic-a.1/page-2",
-      `
-        <a href="https://github.com/example/alpha">Alpha Mirror</a>
-        <p>Code block: https://gist.github.com/user/12345</p>
-        <a href="/threads/topic-a.1/">1</a>
-      `,
+      "https://galleryhost.example/album/summer",
+      {
+        ok: true,
+        status: 200,
+        contentType: "text/html",
+        html: `
+          <html>
+            <head><title>Summer Album</title></head>
+            <body>
+              <a href="/view/photo1"><img src="/thumbs/p1.jpg" alt="Beach Sunrise"></a>
+              <a href="/view/video2"><img src="/thumbs/v2.jpg" alt="Surfing Clip"></a>
+              <a href="/album/summer?page=2" rel="next">Next Page</a>
+            </body>
+          </html>
+        `,
+      },
     ],
     [
-      "https://forum.example.com/threads/topic-b.2/",
-      `
-        <a href="/out?url=https%3A%2F%2Fmega.nz%2Ffolder%2Fabc">Mega Pack</a>
-      `,
+      "https://galleryhost.example/album/summer?page=2",
+      {
+        ok: true,
+        status: 200,
+        contentType: "text/html",
+        html: `
+          <html>
+            <head><title>Summer Album - Page 2</title></head>
+            <body>
+              <a href="https://galleryhost.example/files/direct-photo3.jpg"><img src="/thumbs/p3.jpg" alt="Direct Photo 3"></a>
+              <a href="/view/photo4"><img src="/thumbs/p4.jpg" alt="Night Sky"></a>
+            </body>
+          </html>
+        `,
+      },
+    ],
+    [
+      "https://galleryhost.example/view/photo1",
+      {
+        ok: true,
+        status: 200,
+        contentType: "text/html",
+        html: `
+          <html>
+            <head>
+              <title>Beach Sunrise Photo</title>
+              <meta property="og:image" content="https://cdn.galleryhost.example/full/photo1.jpg">
+              <meta property="og:image:width" content="2048">
+              <meta property="og:image:height" content="1365">
+            </head>
+            <body><p>Size: 4.2 MB</p></body>
+          </html>
+        `,
+      },
+    ],
+    [
+      "https://galleryhost.example/view/video2",
+      {
+        ok: true,
+        status: 200,
+        contentType: "text/html",
+        html: `
+          <html>
+            <head><title>Surfing Clip</title><meta property="video:duration" content="01:12"></head>
+            <body><video src="https://cdn.galleryhost.example/full/video2.mp4"></video></body>
+          </html>
+        `,
+      },
+    ],
+    [
+      "https://galleryhost.example/view/photo4",
+      {
+        ok: true,
+        status: 200,
+        contentType: "text/html",
+        html: `
+          <html>
+            <head><title>Night Sky</title></head>
+            <body><img src="https://cdn.galleryhost.example/full/photo4.png" alt="Stars"></body>
+          </html>
+        `,
+      },
+    ],
+    [
+      "https://cdn.streamhost.example/raw-bonus.mp4",
+      {
+        ok: true,
+        status: 200,
+        contentType: "video/mp4",
+        contentLength: String(15 * 1024 * 1024),
+        html: "",
+      },
     ],
   ]);
 
   const mockFetcher = async (url) => {
-    const html = mockPages.get(url);
-    if (!html) return { ok: false, status: 404, finalUrl: url, html: "" };
-    return { ok: true, status: 200, finalUrl: url, html };
+    const entry = mockPages.get(url);
+    if (!entry) return { ok: false, status: 404, finalUrl: url, contentType: "text/html", html: "" };
+    return { finalUrl: url, ...entry };
   };
 
-  // 1. Thread-only mode on topic-a
-  const threadSummary = await scrapeForums({
-    urls: ["https://forum.example.com/threads/topic-a.1/"],
-    domains: ["github.com"],
+  const summary = await scrapeForums({
+    urls: ["https://forum.example.com/threads/media-pack.1/"],
+    domains: ["streamhost.example", "galleryhost.example"],
     delayMs: 0,
     fetcher: mockFetcher,
   });
 
-  assert.equal(threadSummary.pagesScanned, 2);
-  assert.equal(threadSummary.uniqueUrlsFound, 2);
-  const alpha = threadSummary.results.find((r) => r.url === "https://github.com/example/alpha");
-  assert.equal(alpha.count, 2);
-  assert.equal(alpha.foundOnPages.length, 2);
-  assert.deepEqual(alpha.anchorTexts, ["Alpha Repo", "Alpha Mirror"]);
+  assert.equal(summary.pagesScanned, 2);
+  assert.equal(summary.uniqueUrlsFound, 3);
+  assert.equal(summary.totalItemsExtracted, 6);
 
-  // 2. Discover-threads mode from forum index
-  const indexSummary = await scrapeForums({
+  const singleResult = summary.results.find((r) => r.url === "https://streamhost.example/watch/clip1");
+  assert.equal(singleResult.inspection.kind, "single");
+  assert.equal(singleResult.inspection.pageTitle, "Clip 1 Title");
+  assert.equal(singleResult.inspection.items[0].mediaType, "video");
+  assert.ok(singleResult.inspection.items[0].mediaUrls.includes("https://cdn.streamhost.example/clip1.mp4"));
+
+  const galleryResult = summary.results.find((r) => r.url === "https://galleryhost.example/album/summer");
+  assert.equal(galleryResult.inspection.kind, "gallery");
+  assert.equal(galleryResult.inspection.galleryPagesScanned, 2);
+  assert.equal(galleryResult.inspection.itemCount, 4);
+  const photo1 = galleryResult.inspection.items.find((i) => i.pageTitle === "Beach Sunrise Photo");
+  assert.equal(photo1.mediaType, "photo");
+  assert.equal(photo1.dimensions, "2048x1365");
+  assert.equal(photo1.fileSize, "4.2 MB");
+  const video2 = galleryResult.inspection.items.find((i) => i.pageTitle === "Surfing Clip");
+  assert.equal(video2.mediaType, "video");
+  assert.equal(video2.duration, "01:12");
+  const directPhoto3 = galleryResult.inspection.items.find((i) => i.itemUrl.endsWith("direct-photo3.jpg"));
+  assert.equal(directPhoto3.mediaType, "photo");
+  assert.equal(directPhoto3.pageTitle, "Direct Photo 3");
+
+  const directRaw = summary.results.find((r) => r.url === "https://cdn.streamhost.example/raw-bonus.mp4");
+  assert.equal(directRaw.inspection.kind, "direct_file");
+  assert.equal(directRaw.inspection.items[0].fileSize, "15 MB");
+
+  // Verify CSV flattening & TXT media output
+  const csvLines = formatResults(summary, "csv").split("\n");
+  assert.equal(csvLines.length, 7); // 1 header + 6 extracted file rows
+  assert.ok(csvLines[0].startsWith("shared_url,shared_domain,source_kind,gallery_title,item_url,item_title,media_type"));
+
+  const txtLines = formatResults(summary, "txt").split("\n");
+  assert.ok(txtLines.includes("https://cdn.streamhost.example/clip1.mp4"));
+  assert.ok(txtLines.includes("https://cdn.galleryhost.example/full/photo1.jpg"));
+  assert.ok(txtLines.includes("https://cdn.streamhost.example/raw-bonus.mp4"));
+});
+
+test("scrapeForums supports --no-deep (deepInspect: false) and discoverThreads", async () => {
+  const mockPages = new Map([
+    [
+      "https://forum.example.com/forums/tools/",
+      `<a href="/threads/topic-a.1/">Topic A</a>`,
+    ],
+    [
+      "https://forum.example.com/threads/topic-a.1/",
+      `<a href="https://github.com/example/alpha">Alpha</a>`,
+    ],
+  ]);
+
+  const summary = await scrapeForums({
     urls: ["https://forum.example.com/forums/tools/"],
-    domains: ["github.com", "mega.nz"],
+    domains: ["github.com"],
     discoverThreads: true,
+    deepInspect: false,
     delayMs: 0,
-    fetcher: mockFetcher,
+    fetcher: async (url) => {
+      const html = mockPages.get(url);
+      return html
+        ? { ok: true, status: 200, finalUrl: url, contentType: "text/html", html }
+        : { ok: false, status: 404, finalUrl: url, contentType: "text/html", html: "" };
+    },
   });
 
-  assert.equal(indexSummary.pagesScanned, 5);
-  assert.equal(indexSummary.uniqueUrlsFound, 3);
-  assert.ok(indexSummary.results.some((r) => r.url === "https://mega.nz/folder/abc"));
-
-  // 3. Export formatting checks
-  const txt = formatResults(indexSummary, "txt");
-  assert.equal(txt.split("\n").length, 3);
-  const csv = formatResults(indexSummary, "csv");
-  assert.ok(csv.startsWith("url,domain,occurrences,anchor_texts,found_on_pages"));
+  assert.equal(summary.pagesScanned, 2);
+  assert.equal(summary.uniqueUrlsFound, 1);
+  assert.equal(summary.results[0].inspection, undefined);
 });

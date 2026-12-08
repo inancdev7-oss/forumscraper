@@ -1,6 +1,7 @@
 import { extractAnchors, extractPlainTextUrls, unwrapRedirectUrl } from "./html.js";
 import { matchUrlDomain, parseDomainList } from "./domains.js";
 import { discoverThreadUrls, isThreadPaginationAnchor, normalizePageUrl } from "./pagination.js";
+import { inspectTargetUrl } from "./inspector.js";
 
 const DEFAULT_USER_AGENT =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
@@ -47,6 +48,7 @@ async function defaultFetchPage(url, { timeoutMs, userAgent, cookie, signal }) {
       signal: controller.signal,
     });
     const contentType = (response.headers.get("content-type") || "").toLowerCase();
+    const contentLength = response.headers.get("content-length");
     const text = contentType.includes("text/html") || contentType.includes("xhtml") || !contentType
       ? await response.text()
       : "";
@@ -55,6 +57,7 @@ async function defaultFetchPage(url, { timeoutMs, userAgent, cookie, signal }) {
       status: response.status,
       finalUrl: response.url || url,
       contentType,
+      contentLength,
       html: text,
     };
   } finally {
@@ -106,8 +109,11 @@ export async function scrapeForums(options) {
   const includePlainTextUrls = options.includePlainTextUrls !== false;
   const unwrapRedirects = options.unwrapRedirects !== false;
   const discoverThreads = Boolean(options.discoverThreads);
+  const deepInspect = options.deepInspect !== false;
   const maxPagesPerSeed = Math.max(1, Math.min(500, Number(options.maxPagesPerSeed) || 50));
   const maxThreads = Math.max(1, Math.min(200, Number(options.maxThreads) || 30));
+  const maxGalleryPages = Math.max(1, Math.min(200, Number(options.maxGalleryPages) || 20));
+  const maxGalleryItems = Math.max(1, Math.min(1000, Number(options.maxGalleryItems) || 100));
   const delayMs = Math.max(0, Number(options.delayMs ?? 300));
   const timeoutMs = Math.max(2000, Number(options.timeoutMs ?? 15000));
   const fetcher = options.fetcher || defaultFetchPage;
@@ -347,6 +353,46 @@ export async function scrapeForums(options) {
         await scanPaginatedThread(seedUrl);
       }
     }
+
+    if (deepInspect && resultsMap.size > 0) {
+      let inspectIdx = 0;
+      const totalToInspect = resultsMap.size;
+      for (const entry of resultsMap.values()) {
+        if (signal?.aborted) {
+          throw new DOMException("Aborted", "AbortError");
+        }
+        inspectIdx += 1;
+        if (delayMs > 0) {
+          await sleep(delayMs, signal);
+        }
+        emit({
+          type: "status",
+          message: `Inspecting shared URL (${inspectIdx}/${totalToInspect}): ${entry.url}`,
+          currentUrl: entry.url,
+          pagesScanned,
+        });
+
+        const inspection = await inspectTargetUrl(entry.url, {
+          fetcher,
+          timeoutMs,
+          userAgent: options.userAgent,
+          cookie: options.cookie,
+          signal,
+          delayMs,
+          maxGalleryPages,
+          maxGalleryItems,
+          sleep,
+          emit,
+        });
+
+        entry.inspection = inspection;
+        if (inspection.status === "error" && inspection.error) {
+          errors.push({ url: entry.url, error: `Inspection failed: ${inspection.error}` });
+          emit({ type: "error", url: entry.url, message: `Inspection failed on ${entry.url}: ${inspection.error}` });
+        }
+        emit({ type: "inspect", item: { ...entry } });
+      }
+    }
   } catch (err) {
     if (err?.name === "AbortError") {
       aborted = true;
@@ -356,12 +402,18 @@ export async function scrapeForums(options) {
   }
 
   const results = [...resultsMap.values()];
+  const totalItemsExtracted = results.reduce(
+    (sum, entry) => sum + (entry.inspection?.items?.length || 0),
+    0
+  );
   const summary = {
     aborted,
+    deepInspect,
     seedUrls,
     targetDomains,
     pagesScanned,
     uniqueUrlsFound: results.length,
+    totalItemsExtracted,
     errors,
     results,
   };
